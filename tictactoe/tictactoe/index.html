@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f4f6fb">
+<title>Adaptive Tic-Tac-Toe</title>
+<link rel="icon" href="data:,">
+<style>
+/* ===================== Theme ===================== */
+:root { --bg:#f4f6fb; --card:#fff; --text:#172033; --muted:#69748a; --line:#e1e5ef;
+        --accent:#5b5ce2; --on-accent:#fff; --x:#5b5ce2; --o:#ef7a57; --win:#def5e7; }
+:root[data-theme="dark"] { --bg:#121622; --card:#1b2131; --text:#edf1fa; --muted:#a8b1c5; --line:#30384b;
+        --accent:#9294ff; --on-accent:#171a2a; --x:#9294ff; --o:#ff9a78; --win:#25483b; }
+
+/* ===================== Layout ===================== */
+* { box-sizing:border-box; }
+body { margin:0; min-height:100vh; font:16px/1.45 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; background:var(--bg); color:var(--text); }
+main { max-width:480px; margin:0 auto; padding:24px 16px 40px; display:grid; gap:16px; }
+header { display:flex; justify-content:space-between; align-items:center; gap:12px; min-height:44px; }
+h1 { font-size:1.35rem; letter-spacing:-.02em; margin:0; } h2 { font-size:1.05rem; margin:0; }
+section, .stack { display:grid; gap:14px; }
+[hidden] { display:none !important; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:16px; box-shadow:0 8px 28px rgba(27,33,49,.05); }
+.row { display:flex; gap:8px; flex-wrap:wrap; } .row > * { flex:1; }
+.muted { color:var(--muted); font-size:.9rem; margin:0; }
+.error { color:var(--o); margin:0; }
+
+/* ===================== Controls ===================== */
+button, input, select { font:inherit; color:inherit; border:1px solid var(--line); border-radius:10px;
+        background:var(--card); padding:11px 12px; min-height:44px; }
+button { cursor:pointer; transition:transform .12s ease, border-color .12s ease, background .12s ease; }
+button:hover:not(:disabled) { border-color:var(--accent); }
+button:active:not(:disabled) { transform:translateY(1px); }
+button.primary { background:var(--accent); color:var(--on-accent); border-color:var(--accent); font-weight:700; }
+button:disabled { opacity:.45; cursor:default; }
+:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+.mode { text-align:left; padding:18px; } .mode strong { display:block; margin-bottom:2px; }
+.mode span { display:block; }
+#themeBtn { min-height:40px; padding:8px 10px; border-radius:99px; color:var(--muted); }
+label { display:grid; gap:4px; font-size:.9rem; color:var(--muted); }
+label > * { color:var(--text); font-size:1rem; }
+input.code { text-transform:uppercase; letter-spacing:.25em; min-width:0; }
+.bigcode { font:700 2rem ui-monospace,monospace; letter-spacing:.25em; text-align:center; }
+.link { word-break:break-all; text-align:center; }
+
+/* ===================== Board ===================== */
+.scores { display:grid; grid-template-columns:repeat(3,1fr); text-align:center; }
+.scores b { display:block; font-size:1.5rem; }
+#status { text-align:center; font-weight:600; margin:0; min-height:1.5em; }
+#board { display:grid; grid-template-columns:repeat(3,1fr); grid-template-rows:repeat(3,1fr);
+         gap:8px; aspect-ratio:1; width:100%; padding:8px; border:1px solid var(--line); border-radius:16px; background:var(--card); box-shadow:0 8px 28px rgba(27,33,49,.05); }
+.cell { font-size:clamp(2.5rem,16vw,4rem); font-weight:750; padding:0; line-height:1; border-radius:12px; background:var(--card); }
+.cell[aria-disabled="true"] { cursor:default; }
+.cell.X { color:var(--x); } .cell.O { color:var(--o); } .cell.win { background:var(--win); }
+.pill { justify-self:center; border:1px solid var(--line); border-radius:99px; padding:3px 12px; font-size:.85rem; }
+.stats { display:grid; grid-template-columns:1fr auto; gap:4px 12px; margin:10px 0; }
+.stats dd { margin:0; text-align:right; font-variant-numeric:tabular-nums; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Adaptive Tic-Tac-Toe</h1>
+    <button id="themeBtn" type="button" aria-label="Toggle dark or light theme">◐ Theme</button>
+  </header>
+
+  <!-- ========== Home ========== -->
+  <section id="home">
+    <button class="mode card" data-go="pvp"><strong>Player vs Player</strong><span class="muted">Two people, one device</span></button>
+    <button class="mode card" data-go="botSetup"><strong>Player vs Bot</strong><span class="muted">A bot that learns how you play</span></button>
+    <button class="mode card" data-go="lobby"><strong>Play with a Friend</strong><span class="muted">Online, with a room code or link</span></button>
+  </section>
+
+  <!-- ========== Bot setup ========== -->
+  <section id="botSetup" class="card" hidden>
+    <h2>Player vs Bot</h2>
+    <label>You play as <select id="humanMark"><option>X</option><option>O</option></select></label>
+    <label>Who moves first <select id="firstMove"><option value="human">Me</option><option value="bot">Bot</option></select></label>
+    <label>Difficulty
+      <select id="difficulty"><option value="easy">Easy</option><option value="adaptive" selected>Adaptive</option><option value="unbeatable">Unbeatable</option></select>
+    </label>
+    <button id="startBot" class="primary" disabled>Training bot…</button>
+    <button data-go="home">Back</button>
+  </section>
+
+  <!-- ========== Online lobby ========== -->
+  <section id="lobby" class="card" hidden>
+    <h2>Play with a Friend</h2>
+    <button id="createBtn" class="primary">Create Room</button>
+    <form id="joinForm" class="row">
+      <input id="joinCode" class="code" maxlength="5" placeholder="CODE" aria-label="Room code" autocomplete="off">
+      <button type="submit">Join Room</button>
+    </form>
+    <p id="lobbyError" class="error" role="alert"></p>
+    <button data-go="home">Back</button>
+  </section>
+
+  <!-- ========== Game ========== -->
+  <section id="game" hidden>
+    <div id="online" class="card stack" hidden>
+      <span id="conn" class="pill" role="status"></span>
+      <div class="bigcode" id="roomCode" aria-label="Room code"></div>
+      <div class="link muted" id="roomLink"></div>
+      <div class="row"><button id="copyLink">Copy link</button><button id="copyCode">Copy code</button></div>
+      <p id="localWarn" class="muted" hidden>This localhost link only works on this computer. See the README in server.js.</p>
+    </div>
+
+    <div class="scores card" aria-label="Scoreboard">
+      <div><span id="name1"></span><b id="score1">0</b></div>
+      <div><span>Draws</span><b id="scoreD">0</b></div>
+      <div><span id="name2"></span><b id="score2">0</b></div>
+    </div>
+
+    <p id="status" role="status" aria-live="polite"></p>
+    <div id="board" role="group" aria-label="Tic-Tac-Toe board. Use arrow keys, or number keys 1 to 9."></div>
+    <div class="row"><button id="newBtn" class="primary">New game</button><button data-go="home">Home</button></div>
+
+    <div id="botPanel" class="card" hidden>
+      <h2>Bot learning</h2>
+      <dl class="stats">
+        <dt>Games played</dt><dd id="sGames"></dd>
+        <dt>Bot wins / draws / losses</dt><dd id="sRecord"></dd>
+        <dt>Current epsilon</dt><dd id="sEps"></dd>
+        <dt>Positions learned</dt><dd id="sStates"></dd>
+        <dt>Your usual first move</dt><dd id="sOpen"></dd>
+      </dl>
+      <button id="resetBot">Reset bot memory</button>
+    </div>
+  </section>
+</main>
+
+<script>
+'use strict';
+/* BOT-CORE-START  (pure logic: no DOM) */
+// ===================== Rules =====================
+const LINES = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+const winLine = b => LINES.find(([x,y,z]) => b[x] !== '-' && b[x] === b[y] && b[x] === b[z]) || null;
+const emptyCells = s => { const out = []; for (let i = 0; i < 9; i++) if (s[i] === '-') out.push(i); return out; };
+const place = (s, i, m) => s.slice(0, i) + m + s.slice(i + 1);
+const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+
+// ===================== Symmetry =====================
+// The 8 rotations/reflections share one table entry, so the bot learns much faster.
+const SYMS = (() => {
+  const rotate = p => [6,3,0,7,4,1,8,5,2].map(i => p[i]);
+  const mirror = p => [2,1,0,5,4,3,8,7,6].map(i => p[i]);
+  let p = [0,1,2,3,4,5,6,7,8];
+  const all = [];
+  for (let r = 0; r < 4; r++) { all.push(p, mirror(p)); p = rotate(p); }
+  return all;
+})();
+const canonCache = new Map();
+function canon(s) {             // { key, map } where map[canonicalIndex] = realIndex
+  let c = canonCache.get(s);
+  if (!c) {
+    for (const map of SYMS) {
+      const key = map.map(i => s[i]).join('');
+      if (!c || key < c.key) c = { key, map };
+    }
+    canonCache.set(s, c);
+  }
+  return c;
+}
+
+// ===================== Q-learning =====================
+// State: 9 chars from the mover's point of view. 'X' = me, 'O' = opponent, '-' = empty.
+const ALPHA = 0.3, GAMMA = 0.9, EPS_START = 0.2, EPS_MIN = 0.02, EPS_DECAY = 0.95;
+const PRETRAIN_GAMES = 20000;
+const freshMemory = () => ({ q: {}, model: {}, openings: Array(9).fill(0),
+  games: 0, wins: 0, draws: 0, losses: 0, eps: EPS_START, trained: false });
+
+const flip = s => s.replace(/[XO]/g, c => c === 'X' ? 'O' : 'X');
+const rowOf = (q, key) => q[key] || (q[key] = Array(9).fill(0));
+function qValues(q, s) {        // [{ a: real cell, v: value }]
+  const { key, map } = canon(s), row = q[key];
+  return emptyCells(key).map(k => ({ a: map[k], v: row ? row[k] : 0 }));
+}
+const maxQ = (q, s) => Math.max(...qValues(q, s).map(x => x.v));
+const best = list => { const top = Math.max(...list.map(x => x.v)); return pick(list.filter(x => x.v >= top - 1e-9)).a; };
+
+// steps = [{s, a}] for one player, in order. The reward flows backward from the end.
+function learn(q, steps, reward) {
+  for (let t = steps.length - 1; t >= 0; t--) {
+    const { s, a } = steps[t], { key, map } = canon(s), k = map.indexOf(a), row = rowOf(q, key);
+    const target = t === steps.length - 1 ? reward : GAMMA * maxQ(q, steps[t + 1].s);
+    row[k] += ALPHA * (target - row[k]);
+  }
+}
+
+function selfPlayGame(q, eps) {
+  let board = '---------', turn = 0;
+  const marks = ['X', 'O'], steps = [[], []];
+  for (;;) {
+    const s = turn === 0 ? board : flip(board);
+    const a = Math.random() < eps ? pick(emptyCells(s)) : best(qValues(q, s));
+    steps[turn].push({ s, a });
+    board = place(board, a, marks[turn]);
+    if (winLine(board)) { learn(q, steps[turn], 1); learn(q, steps[1 - turn], -1); return; }
+    if (!board.includes('-')) { learn(q, steps[0], 0); learn(q, steps[1], 0); return; }
+    turn = 1 - turn;
+  }
+}
+// Heavy exploration early so that rare positions get visited too.
+const pretrainEps = n => Math.max(0.1, 1 - n / (PRETRAIN_GAMES * 0.9));
+
+// ===================== Minimax (Unbeatable) =====================
+const mmCache = new Map();
+function negamax(s) {           // score for the mover ('X'); faster wins score higher
+  if (mmCache.has(s)) return mmCache.get(s);
+  let top = -Infinity;
+  for (const a of emptyCells(s)) top = Math.max(top, scoreMove(s, a));
+  mmCache.set(s, top);
+  return top;
+}
+function scoreMove(s, a) {
+  const n = place(s, a, 'X');
+  if (winLine(n)) return 1 + emptyCells(n).length;
+  if (!n.includes('-')) return 0;
+  return -negamax(flip(n));
+}
+const minimaxMove = s => best(emptyCells(s).map(a => ({ a, v: scoreMove(s, a) })));
+
+// ===================== Opponent model =====================
+// Counts the human's replies in each position (positions are from the bot's view).
+function recordHuman(mem, s, cell) {
+  const { key, map } = canon(s);
+  const row = mem.model[key] || (mem.model[key] = Array(9).fill(0));
+  row[map.indexOf(cell)]++;
+}
+// Expected result for the bot after moving to `after`, if the human follows habit.
+function predict(mem, after) {
+  const { key, map } = canon(after), row = mem.model[key];
+  const total = row ? row.reduce((x, y) => x + y, 0) : 0;
+  if (total < 2) return 0;      // one sighting is not a habit
+  let value = 0;
+  row.forEach((count, k) => {
+    if (!count) return;
+    const n = place(after, map[k], 'O');
+    value += count / total * (winLine(n) ? -1 : n.includes('-') ? maxQ(mem.q, n) : 0);
+  });
+  return value * Math.min(1, total / 3);
+}
+
+// ===================== Move choice =====================
+function chooseMove(mem, s, level) {
+  if (level === 'unbeatable') return minimaxMove(s);
+  const eps = level === 'easy' ? 0.6 : mem.eps;
+  if (Math.random() < eps) return pick(emptyCells(s));
+  const list = qValues(mem.q, s);
+  if (level === 'easy') return best(list);
+  // Adaptive: among near-best moves only, prefer those that punish habits.
+  const top = Math.max(...list.map(x => x.v));
+  return best(list.filter(x => x.v >= top - 0.2).map(x => {
+    const n = place(s, x.a, 'X');
+    return { a: x.a, v: winLine(n) ? 10 : x.v + 0.5 * predict(mem, n) };
+  }));
+}
+/* BOT-CORE-END */
+
+// ===================== Storage =====================
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, area = 'localStorage') { try { return window[area].getItem(k); } catch { return null; } },
+  set(k, v, area = 'localStorage') { try { window[area].setItem(k, v); } catch { /* private mode */ } },
+  del(k, area = 'localStorage') { try { window[area].removeItem(k); } catch { /* ignore */ } },
+};
+const MEM_KEY = 'ttt-bot-v1';
+function loadMemory() {
+  try {
+    const m = JSON.parse(store.get(MEM_KEY));
+    if (m && m.q && m.model && m.trained) return { ...freshMemory(), ...m };
+  } catch { /* corrupt data: retrain */ }
+  return freshMemory();
+}
+const saveMemory = () => store.set(MEM_KEY, JSON.stringify(mem));
+let mem = loadMemory();
+
+// Pre-train in small chunks so the page stays responsive.
+let trainingRun = 0;
+function train() {
+  const run = ++trainingRun, target = mem, btn = $('startBot');
+  if (target.trained) { btn.disabled = false; btn.textContent = 'Start game'; return; }
+  btn.disabled = true;
+  let n = 0;
+  (function chunk() {
+    if (run !== trainingRun) return;
+    for (const end = Math.min(n + 1000, PRETRAIN_GAMES); n < end; n++) selfPlayGame(target.q, pretrainEps(n));
+    btn.textContent = `Training bot… ${Math.round(100 * n / PRETRAIN_GAMES)}%`;
+    if (n < PRETRAIN_GAMES) return setTimeout(chunk);
+    target.trained = true;
+    saveMemory();
+    btn.disabled = false;
+    btn.textContent = 'Start game';
+    renderPanel();
+  })();
+}
+
+// ===================== Game state =====================
+let mode = null;   // 'pvp' | 'bot' | 'online'
+let g = null;      // { board, turn, winner, line }
+let scores = { a: 0, b: 0, d: 0 };
+let bot = null;    // { human, me, first, level, steps, timer }
+const newBoard = first => ({ board: Array(9).fill(''), turn: first, winner: null, line: null });
+const other = m => m === 'X' ? 'O' : 'X';
+
+function show(id) {
+  for (const s of ['home', 'botSetup', 'lobby', 'game']) $(s).hidden = s !== id;
+}
+function goto(id) {
+  clearTimeout(bot?.timer);
+  if (id === 'pvp') return startPvp();
+  if (id === 'home') { leaveRoom(); mode = null; bot = null; }
+  show(id);
+  if (id === 'botSetup') train();
+}
+function enterGame(newMode) {
+  mode = newMode;
+  scores = { a: 0, b: 0, d: 0 };
+  $('online').hidden = mode !== 'online';
+  $('botPanel').hidden = mode !== 'bot';
+  show('game');
+}
+
+// ---------- Local PvP ----------
+function startPvp() { enterGame('pvp'); g = newBoard('X'); render(); }
+
+// ---------- Versus bot ----------
+function startBot() {
+  const human = $('humanMark').value;
+  bot = { human, me: other(human), level: $('difficulty').value,
+          first: $('firstMove').value === 'bot' ? other(human) : human };
+  enterGame('bot');
+  newBotGame();
+}
+function newBotGame() {
+  clearTimeout(bot.timer);
+  bot.steps = [];
+  g = newBoard(bot.first);
+  renderPanel();
+  render();
+  queueBot();
+}
+// The board as the bot sees it: its own marks are 'X'.
+const botView = () => g.board.map(c => !c ? '-' : c === bot.me ? 'X' : 'O').join('');
+function queueBot() {
+  if (g.winner || g.turn !== bot.me) return;
+  bot.timer = setTimeout(() => {
+    const s = botView(), a = chooseMove(mem, s, bot.level);
+    bot.steps.push({ s, a });
+    localMove(a);
+  }, 350);
+}
+function finishBotGame() {
+  const reward = g.winner === 'draw' ? 0 : g.winner === bot.me ? 1 : -1;
+  learn(mem.q, bot.steps, reward);
+  mem.games++;
+  mem[reward === 1 ? 'wins' : reward === 0 ? 'draws' : 'losses']++;
+  if (bot.level === 'adaptive') mem.eps = Math.max(EPS_MIN, mem.eps * EPS_DECAY);
+  saveMemory();
+  renderPanel();
+}
+function renderPanel() {
+  $('sGames').textContent = mem.games;
+  $('sRecord').textContent = `${mem.wins} / ${mem.draws} / ${mem.losses}`;
+  const eps = bot?.level === 'easy' ? '0.600 (Easy)' : bot?.level === 'unbeatable' ? 'none (minimax)' : mem.eps.toFixed(3);
+  $('sEps').textContent = eps;
+  $('sStates').textContent = Object.keys(mem.q).length;
+  const top = Math.max(...mem.openings);
+  const names = ['top left','top','top right','left','center','right','bottom left','bottom','bottom right'];
+  $('sOpen').textContent = top ? `${names[mem.openings.indexOf(top)]} (${top}×)` : 'not seen yet';
+}
+
+// ---------- Moves on this device ----------
+function localMove(i) {
+  if (g.winner || g.board[i]) return;
+  if (mode === 'bot' && g.turn === bot.human) {
+    const s = botView();
+    if (g.board.filter(c => c === bot.human).length === 0) mem.openings[i]++;
+    recordHuman(mem, s, i);
+  }
+  g.board[i] = g.turn;
+  const line = winLine(g.board.map(c => c || '-'));
+  if (line) { g.winner = g.turn; g.line = line; }
+  else if (g.board.every(Boolean)) g.winner = 'draw';
+  else g.turn = other(g.turn);
+  if (g.winner) {
+    const first = mode === 'bot' ? bot.human : 'X';
+    scores[g.winner === 'draw' ? 'd' : g.winner === first ? 'a' : 'b']++;
+    if (mode === 'bot') finishBotGame();
+  }
+  render();
+  if (mode === 'bot') queueBot();
+}
+
+// ===================== Online =====================
+let net = null;   // { ws, code, mark, token, players, retry, closed }
+const CODE_RE = /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{5}$/;
+
+function connect(firstMessage) {
+  const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`);
+  net.ws = ws;
+  setConn('Connecting…');
+  ws.onopen = () => { if (net?.ws === ws) { setConn('Connected'); ws.send(JSON.stringify(firstMessage)); } };
+  ws.onmessage = e => { if (net?.ws === ws) onServer(JSON.parse(e.data)); };
+  ws.onclose = () => {
+    if (net?.ws !== ws || net.closed) return;
+    if (!net.code) return lobbyFail('Could not reach the server.');
+    setConn('Disconnected. Reconnecting…');
+    render();
+    net.retry = setTimeout(() => connect({ type: 'join', code: net.code, token: net.token, takeover: true }), 1500);
+  };
+}
+const sendNet = msg => { if (net?.ws.readyState === WebSocket.OPEN) net.ws.send(JSON.stringify(msg)); };
+
+function createRoom() { leaveRoom(); net = {}; $('lobbyError').textContent = ''; connect({ type: 'create' }); }
+function joinRoom(code) {
+  code = code.trim().toUpperCase();
+  if (!CODE_RE.test(code)) return lobbyFail('Codes are 5 letters or digits (no 0, O, 1 or I).');
+  leaveRoom();
+  net = {};
+  $('lobbyError').textContent = '';
+  // Token from this tab may take over; one from another tab only fills an empty seat.
+  const mine = store.get('ttt-' + code, 'sessionStorage');
+  connect({ type: 'join', code, token: mine || store.get('ttt-' + code) || undefined, takeover: !!mine });
+}
+function leaveRoom() {
+  if (!net) return;
+  clearTimeout(net.retry);
+  clearInterval(net.ticker);
+  net.closed = true;
+  if (net.code) {
+    sendNet({ type: 'leave' });
+    store.del('ttt-' + net.code, 'sessionStorage');
+    store.del('ttt-' + net.code);
+  }
+  net.ws?.close();
+  net = null;
+  history.replaceState(null, '', location.pathname);
+}
+function lobbyFail(message) {
+  if (net) { clearTimeout(net.retry); clearInterval(net.ticker); net.closed = true; net.ws?.close(); net = null; }
+  mode = null;
+  history.replaceState(null, '', location.pathname);
+  show('lobby');
+  $('lobbyError').textContent = message;
+}
+
+function onServer(msg) {
+  if (msg.type === 'joined') {
+    Object.assign(net, { code: msg.code, mark: msg.mark, token: msg.token });
+    store.set('ttt-' + msg.code, msg.token, 'sessionStorage');
+    store.set('ttt-' + msg.code, msg.token);
+    if (mode !== 'online') enterGame('online');
+    g = newBoard('X');
+    const link = `${location.origin}/?room=${msg.code}`;
+    $('roomCode').textContent = msg.code;
+    $('roomLink').textContent = link;
+    $('localWarn').hidden = !['localhost', '127.0.0.1'].includes(location.hostname);
+    history.replaceState(null, '', `/?room=${msg.code}`);
+  } else if (msg.type === 'state') {
+    g = { board: msg.board, turn: msg.turn, winner: msg.winner, line: msg.line };
+    net.players = msg.players;
+    const me = net.mark;
+    scores = { a: msg.scores[me], b: msg.scores[other(me)], d: msg.scores.draws };
+    // Count down the opponent's reconnect window.
+    clearInterval(net.ticker);
+    const opp = msg.players[other(me)];
+    net.deadline = opp && !opp.online ? Date.now() + opp.graceMs : 0;
+    if (net.deadline) net.ticker = setInterval(render, 500);
+    net.notice = '';
+    render();
+  } else if (msg.type === 'opponent-left') {
+    net.leftNotice = true;
+  } else if (msg.type === 'replaced') {
+    lobbyFail('This game was opened in another tab.');
+  } else if (msg.type === 'error') {
+    if (['not-found', 'full', 'busy'].includes(msg.reason)) lobbyFail(msg.message);
+    else { net.notice = msg.message; render(); }
+  }
+}
+function setConn(text) { $('conn').textContent = text; }
+
+function onlineStatus() {
+  if (!net.ws || net.ws.readyState !== WebSocket.OPEN) return 'Connection lost. Reconnecting…';
+  if (!net.players) return 'Joining…';
+  const opp = net.players[other(net.mark)];
+  if (!opp) return net.leftNotice ? 'Your opponent left. Waiting for a new one…' : `You are ${net.mark}. Waiting for a friend to join…`;
+  net.leftNotice = false;
+  if (!opp.online) return `Opponent disconnected. Waiting ${Math.max(0, Math.ceil((net.deadline - Date.now()) / 1000))}s…`;
+  if (net.notice) return net.notice;
+  if (g.winner) {
+    const result = g.winner === 'draw' ? "It's a draw." : g.winner === net.mark ? 'You win!' : 'You lose.';
+    if (net.players[net.mark].rematch) return `${result} Waiting for your friend to accept…`;
+    return opp.rematch ? `${result} Your friend wants a rematch!` : result;
+  }
+  return g.turn === net.mark ? `Your turn (${net.mark})` : `Friend's turn (${g.turn})`;
+}
+
+// ===================== Rendering =====================
+const cells = Array.from({ length: 9 }, (_, i) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.addEventListener('click', () => play(i));
+  $('board').appendChild(b);
+  return b;
+});
+
+function canPlay(i) {
+  if (!g || g.winner || g.board[i]) return false;
+  if (mode === 'bot') return g.turn === bot.human;
+  if (mode === 'online') {
+    const p = net?.players;
+    return !!(p?.X?.online && p?.O?.online && g.turn === net.mark && net.ws.readyState === WebSocket.OPEN);
+  }
+  return true;
+}
+function play(i) {
+  if (!canPlay(i)) return;
+  if (mode === 'online') sendNet({ type: 'move', index: i });
+  else localMove(i);
+}
+
+function render() {
+  if (!mode || !g) return;
+  cells.forEach((c, i) => {
+    const v = g.board[i];
+    c.textContent = v;
+    c.className = `cell ${v}${g.line?.includes(i) ? ' win' : ''}`;
+    c.setAttribute('aria-disabled', String(!canPlay(i)));
+    c.setAttribute('aria-label', `Row ${Math.floor(i / 3) + 1}, column ${i % 3 + 1}, ${v || 'empty'}${g.line?.includes(i) ? ', winning line' : ''}`);
+  });
+  const names = mode === 'pvp' ? ['Player X', 'Player O'] : mode === 'bot' ? [`You (${bot.human})`, `Bot (${bot.me})`]
+    : [`You (${net.mark})`, `Friend (${other(net.mark)})`];
+  [$('name1').textContent, $('name2').textContent] = names;
+  $('score1').textContent = scores.a;
+  $('scoreD').textContent = scores.d;
+  $('score2').textContent = scores.b;
+
+  let status;
+  if (mode === 'online') status = onlineStatus();
+  else if (g.winner === 'draw') status = "It's a draw.";
+  else if (mode === 'pvp') status = g.winner ? `${g.winner} wins!` : `${g.turn}'s turn`;
+  else status = g.winner ? (g.winner === bot.human ? 'You win!' : 'The bot wins.') : g.turn === bot.human ? 'Your turn' : 'Bot is thinking…';
+  if ($('status').textContent !== status) $('status').textContent = status;
+
+  const p = net?.players;
+  $('newBtn').disabled = mode === 'online' && !(g.winner && p?.X?.online && p?.O?.online && !p[net.mark].rematch);
+}
+
+// ===================== Events =====================
+document.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => goto(b.dataset.go)));
+$('startBot').addEventListener('click', startBot);
+$('newBtn').addEventListener('click', () => {
+  if (mode === 'online') return sendNet({ type: 'rematch' });
+  if (mode === 'bot') return newBotGame();
+  g = newBoard('X');
+  render();
+});
+$('resetBot').addEventListener('click', () => {
+  if (!confirm('Erase everything the bot has learned?')) return;
+  store.del(MEM_KEY);
+  mem = freshMemory();
+  goto('botSetup');
+});
+$('createBtn').addEventListener('click', createRoom);
+$('joinForm').addEventListener('submit', e => { e.preventDefault(); joinRoom($('joinCode').value); });
+
+async function copy(text, btn) {
+  const label = btn.textContent;
+  let ok = true;
+  try { await navigator.clipboard.writeText(text); }
+  catch {                        // clipboard API is unavailable on plain-http LAN addresses
+    const t = document.createElement('textarea');
+    t.value = text;
+    document.body.appendChild(t);
+    t.select();
+    ok = document.execCommand('copy');
+    t.remove();
+    btn.focus();
+  }
+  btn.textContent = ok ? 'Copied!' : 'Copy failed';
+  setTimeout(() => { btn.textContent = label; }, 1500);
+}
+$('copyLink').addEventListener('click', e => copy($('roomLink').textContent, e.currentTarget));
+$('copyCode').addEventListener('click', e => copy($('roomCode').textContent, e.currentTarget));
+
+// Keyboard: arrows move around the board, 1-9 play a cell.
+document.addEventListener('keydown', e => {
+  if ($('game').hidden || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (/^[1-9]$/.test(e.key)) { const i = Number(e.key) - 1; cells[i].focus(); return play(i); }
+  const i = cells.indexOf(document.activeElement);
+  const step = { ArrowLeft: [0,-1], ArrowRight: [0,1], ArrowUp: [-1,0], ArrowDown: [1,0] }[e.key];
+  if (i < 0 || !step) return;
+  e.preventDefault();
+  const r = (Math.floor(i / 3) + step[0] + 3) % 3, c = (i % 3 + step[1] + 3) % 3;
+  cells[r * 3 + c].focus();
+});
+
+// Theme
+function setTheme(t) { document.documentElement.dataset.theme = t; store.set('ttt-theme', t); }
+setTheme(store.get('ttt-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+$('themeBtn').addEventListener('click', () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
+
+// ===================== Start =====================
+train();
+const linked = new URLSearchParams(location.search).get('room');
+if (linked !== null) { show('lobby'); joinRoom(linked); }
+</script>
+</body>
+</html>
